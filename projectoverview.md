@@ -1,6 +1,6 @@
 # Streak-Fit: Project Overview
 
-<a href="https://youtu.be/FaJh6jkOYGQ?si=AOwge9kK5MBr4zb4"><img src="https://img.youtube.com/vi/FaJh6jkOYGQ/hqdefault.jpg" alt="Watch the Streak-Fit demo video on YouTube" width="288"></a>
+<a href="https://youtu.be/FaJh6jkOYGQ?si=AOwge9kK5MBr4zb4"><img src="docs/images/demo-thumbnail.png" alt="Watch the Streak-Fit demo video on YouTube" width="346"></a>
 
 ▶ [Watch the demo on YouTube](https://youtu.be/FaJh6jkOYGQ?si=AOwge9kK5MBr4zb4)
 
