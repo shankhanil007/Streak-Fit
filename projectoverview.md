@@ -217,3 +217,22 @@ accuracy = 100 × (0.6 × 0.8 + 0.4 × 0.889) = 100 × 0.836 ≈ 84
 ```
 
 The class confidence gets more weight (60%) because it comes from labelled data; the target angles are hand-set approximations.
+
+## Target architecture for production
+
+This is the proposed design, not what is built today.
+
+<img src="docs/images/target-architecture.png" alt="Target production design: peers score their own poses and send video through SFU servers, with a TURN relay, while requests and events go through a load balancer to an API server backed by Postgres and Redis" width="78%">
+
+### Solving the leaderboard update bottleneck
+
+**Bottleneck today:** each score change is saved to MongoDB, then a signal is broadcast to every connected browser, in all rooms, and each one fetches its leaderboard again. One update costs one database read per browser.
+
+**Proposed solution:** keep live scores in Redis and use publish/subscribe, so the new scores are pushed only to the room they belong to.
+
+<img src="docs/images/leaderboard-pubsub.png" alt="A rep from Browser A reaches API server 1, which updates leaderboard:42 in Redis and publishes to channel room:42; both subscribed API servers receive it and send the scores to their browsers" width="78%">
+
+1. Browser A reports a rep to its API server.
+2. The server updates `leaderboard:42` (a Redis sorted set, so it stays ranked).
+3. The server publishes the scores to the `room:42` channel.
+4. Redis delivers them to every server subscribed to that room, and each server sends them to its own browsers.
