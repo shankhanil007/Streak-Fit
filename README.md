@@ -1,34 +1,6 @@
 # Streak-Fit
  
-## Repository layout
-
-This repository contains every component of the project.
-
-| Folder | What it is | Stack |
-|---|---|---|
-| `/` (root) | The web app: sign-up and login, dashboard, friends, yoga and exercise competitions, multi-peer video rooms, live leaderboard | Node.js, Express, EJS, MongoDB, socket.io, PeerJS |
-| `pose-api/` | The pose classification API: embeds the landmarks, runs the two-stage k-NN and EMA, scores joint angles against the expected pose, and returns `{pose, accuracy, feedback}` | Python, Django, NumPy |
-| `pose-research/` | How the pose database was built: the notebook that turns Yoga-82 images into landmark CSVs, and the desktop (OpenCV) prototype | Python, MediaPipe, OpenCV |
-| `Pose_detection_Models/` | Early pose detection experiments (push-ups, sit-ups, ml5) | Python, JavaScript |
-
-### How the pieces fit together
-
-```
-Browser (each user)
-  webcam ─► MediaPipe Pose (JS) ─► 33 landmarks ─► canvas overlay
-     │                                  │
-     │  PeerJS full mesh                │  GET /landmarks?results=…&expected_pose=…
-     ▼                                  ▼
-  other users in the room         pose-api (Django, :8000) ─► {pose, accuracy, feedback}
-
-  socket.io (room peer list, leaderboard updates) ◄──► Node/Express (:3000) ◄──► MongoDB
-```
-
-- **Multi-peer video (full mesh).** `call.js` keeps a list of peer IDs for each room. The server adds a peer on the socket.io `new-user` event and removes it on disconnect. A joiner reads `call.peers[room]` and calls every peer with PeerJS, and each existing peer answers. The room pages embed the peer list when they load (`views/yoga_compete.ejs`, `views/compete.ejs`).
-- **Yoga competition** (`public/assets/js/yoga_compete.js`). MediaPipe runs in the browser. At the checkpoint in the guided video, the landmarks and the expected pose are sent to `pose-api`, and the best accuracy is shown as a progress meter.
-- **Exercise competition** (`public/assets/js/compete.js`). Skipping, lifting and sit-up reps are counted in the browser. Scores are saved through `/:id/updateScore/:score` and shown on a live leaderboard (`models/leaderboard.js`).
-
-### Run it locally
+## Run it locally
 
 **1. Pose API** (Python 3.7 or 3.8):
 
@@ -55,27 +27,6 @@ Then open `http://localhost:3000`.
 | `DJANGO_SECRET_KEY` | pose-api | a development-only value |
 
 The browser code calls the web app at `http://localhost:3000` and the pose API at `http://localhost:8000`. These URLs are hardcoded in `public/assets/js/`, so change them if you deploy elsewhere.
-
-### Current limitations
-
-- The yoga page has no leaderboard yet, and the exercise page does not call `pose-api`.
-- `pose-api` creates the classifier and the EMA filter inside each request, so the EMA does not carry state between requests yet (see "State" below).
-- `head_to_knee` and `hypnotic_sphinx` have reference data but no target angles in `pose-api/home/script.py`, and `legs_up_the_wall` is spelled `leg_up_the_wall` in one place there.
-- The `immunity` track folder has its CSVs nested one level too deep, and the pregnancy track contains a duplicate `triangle1 copy.csv`.
-
-## Problem Statement
-- Due to the COVID-19 pandemic gyms, parks, and fitness facilities worldwide have been shut down. It has become difficult for health-conscious people to interact and exercise with their peers. Moreover, students are limited to playing online games. 
-- The physical fitness and health among the work-from-home folks during the pandemic has degraded. People have lost of the motivation to exercise in virtual mode.
-- Also, online exercise sessions are not productive. It is not possible for the instructor to determine whether the students are exercising correctly through a video call.
-
-## Our Solution
-- We present a virtual gym community where people can join a private video chat room and exercise with their mates. It would keep a track of one’s daily fitness activities and also host exercise competitions among peers.
-- We plan to leverage the power of AI/ML to track various exercises movements and yoga postures to determine if the users are exercising correctly. 
-- Our pose detection algorithm shall take care of the counts and exercise postures so that users can freely exercise with their peers. 
-
-## Workflow
-<img src="public/assets/img/features/Workflow.png" width="600">
-
 
 ## Features
 
