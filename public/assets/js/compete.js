@@ -38,6 +38,40 @@ var exerciseTime = 0;
 var breakTime = 0;
 var games = [];
 
+socket.on("game_started", ({ gamess, exerciseTimes, breakTimes }) => {
+  exerciseTime = parseFloat(exerciseTimes);
+  breakTime = parseFloat(breakTimes);
+  for (var i of gamess) {
+    games.push(i);
+  }
+  console.log(games);
+  console.log(parseFloat(exerciseTime));
+  console.log(parseFloat(breakTime));
+  startgame();
+});
+
+function find_angle(A, B, C) {
+  var AB = Math.sqrt(Math.pow(B[0] - A[0], 2) + Math.pow(B[1] - A[1], 2));
+  var BC = Math.sqrt(Math.pow(B[0] - C[0], 2) + Math.pow(B[1] - C[1], 2));
+  var AC = Math.sqrt(Math.pow(C[0] - A[0], 2) + Math.pow(C[1] - A[1], 2));
+  return Math.acos((BC * BC + AB * AB - AC * AC) / (2 * BC * AB));
+}
+
+function fetchResult() {
+  fetch(`http://localhost:3000/${socket.id}/updateScore/${score}`, {
+    method: "GET",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    },
+  })
+    .then((response) => response.json())
+    .then((json) => {
+      socket.emit("update_leaderboard");
+      leaderBoard();
+    });
+}
+
 function thirty() {
   var countDownTarget = new Date().getTime() + breakTime * 60 * 1000;
   console.log(breakTime * 60);
@@ -108,6 +142,48 @@ function timer() {
   }, 1000);
 }
 
+function lifting() {
+  stage = "";
+  counter = 0;
+  flag = 0;
+  exercise = "lifting";
+  document.getElementById("exerciseType").innerHTML = "LIFTING";
+  document.getElementById("result").innerHTML = "Count : 0";
+  document.getElementById("image").src = "/assets/img/2.jpg";
+}
+
+function skipping() {
+  stage = "";
+  counter = 0;
+  flag = 0;
+  exercise = "skipping";
+  document.getElementById("exerciseType").innerHTML = "SKIPPING";
+  document.getElementById("result").innerHTML = "Count : 0";
+  document.getElementById("image").src = "/assets/img/3.png";
+}
+
+function situps() {
+  stage = "";
+  counter = 0;
+  flag = 0;
+  exercise = "situps";
+  document.getElementById("exerciseType").innerHTML = "SIT UPS";
+  document.getElementById("result").innerHTML = "Count : 0";
+  document.getElementById("image").src = "/assets/img/13.png";
+}
+
+function complete() {
+  stage = "";
+  counter = 0;
+  flag = 0;
+  finished = true;
+  document.getElementById("timer").innerHTML = "00:00";
+  document.getElementById("exerciseType").innerHTML = "COMPLETED";
+  document.getElementById("result").innerHTML = "";
+  document.getElementById("image").src = "/assets/img/4.jpg";
+  leaderBoard();
+}
+
 function leaderBoard() {
   var winner = "";
   var max = -1;
@@ -146,6 +222,34 @@ function leaderBoard() {
         document.getElementById("winner").innerHTML = "Winner : " + winner;
       }
     });
+}
+
+function startgame() {
+  finished = false;
+  timer();
+  callGame(gamecount);
+  gamecount += 1;
+}
+
+function startgameHOST() {
+  socket.emit("start_game", { games, exerciseTime, breakTime });
+  finished = false;
+  timer();
+  callGame(gamecount);
+  gamecount += 1;
+}
+
+function callGame(count) {
+  if (games[count].localeCompare("lifting") == 0) lifting();
+  else if (games[count].localeCompare("skipping") == 0) skipping();
+  else if (games[count].localeCompare("situps") == 0) situps();
+  else complete();
+}
+
+function rest() {
+  document.getElementById("exerciseType").innerHTML = "Rest Period";
+  document.getElementById("result").innerHTML = "";
+  document.getElementById("image").src = "/assets/img/5.jpg";
 }
 
 //---------------------------------------------------------------------------------------

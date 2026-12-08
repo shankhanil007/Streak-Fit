@@ -1,5 +1,68 @@
 # Streak-Fit
  
+## Repository layout
+
+This repository contains every component of the project.
+
+| Folder | What it is | Stack |
+|---|---|---|
+| `/` (root) | The web app: sign-up and login, dashboard, friends, yoga and exercise competitions, multi-peer video rooms, live leaderboard | Node.js, Express, EJS, MongoDB, socket.io, PeerJS |
+| `pose-api/` | The pose classification API: embeds the landmarks, runs the two-stage k-NN and EMA, scores joint angles against the expected pose, and returns `{pose, accuracy, feedback}` | Python, Django, NumPy |
+| `pose-research/` | How the pose database was built: the notebook that turns Yoga-82 images into landmark CSVs, and the desktop (OpenCV) prototype | Python, MediaPipe, OpenCV |
+| `Pose_detection_Models/` | Early pose detection experiments (push-ups, sit-ups, ml5) | Python, JavaScript |
+
+### How the pieces fit together
+
+```
+Browser (each user)
+  webcam ─► MediaPipe Pose (JS) ─► 33 landmarks ─► canvas overlay
+     │                                  │
+     │  PeerJS full mesh                │  GET /landmarks?results=…&expected_pose=…
+     ▼                                  ▼
+  other users in the room         pose-api (Django, :8000) ─► {pose, accuracy, feedback}
+
+  socket.io (room peer list, leaderboard updates) ◄──► Node/Express (:3000) ◄──► MongoDB
+```
+
+- **Multi-peer video (full mesh).** `call.js` keeps a list of peer IDs for each room. The server adds a peer on the socket.io `new-user` event and removes it on disconnect. A joiner reads `call.peers[room]` and calls every peer with PeerJS, and each existing peer answers. The room pages embed the peer list when they load (`views/yoga_compete.ejs`, `views/compete.ejs`).
+- **Yoga competition** (`public/assets/js/yoga_compete.js`). MediaPipe runs in the browser. At the checkpoint in the guided video, the landmarks and the expected pose are sent to `pose-api`, and the best accuracy is shown as a progress meter.
+- **Exercise competition** (`public/assets/js/compete.js`). Skipping, lifting and sit-up reps are counted in the browser. Scores are saved through `/:id/updateScore/:score` and shown on a live leaderboard (`models/leaderboard.js`).
+
+### Run it locally
+
+**1. Pose API** (Python 3.7 or 3.8):
+
+```bash
+cd pose-api
+pip install -r requirements.txt
+python manage.py runserver 8000
+```
+
+**2. Web app** (Node.js 14 or newer, and MongoDB):
+
+```bash
+npm install
+MONGODB_URI="mongodb://127.0.0.1:27017/streak-fit" SESSION_SECRET="change-me" node app.js
+```
+
+Then open `http://localhost:3000`.
+
+| Variable | Used by | Default |
+|---|---|---|
+| `MONGODB_URI` | web app | `mongodb://127.0.0.1:27017/streak-fit` |
+| `SESSION_SECRET` | web app | a development-only value |
+| `PORT` | web app | `3000` |
+| `DJANGO_SECRET_KEY` | pose-api | a development-only value |
+
+The browser code calls the web app at `http://localhost:3000` and the pose API at `http://localhost:8000`. These URLs are hardcoded in `public/assets/js/`, so change them if you deploy elsewhere.
+
+### Current limitations
+
+- The yoga page has no leaderboard yet, and the exercise page does not call `pose-api`.
+- `pose-api` creates the classifier and the EMA filter inside each request, so the EMA does not carry state between requests yet (see "State" below).
+- `head_to_knee` and `hypnotic_sphinx` have reference data but no target angles in `pose-api/home/script.py`, and `legs_up_the_wall` is spelled `leg_up_the_wall` in one place there.
+- The `immunity` track folder has its CSVs nested one level too deep, and the pregnancy track contains a duplicate `triangle1 copy.csv`.
+
 ## Problem Statement
 - Due to the COVID-19 pandemic gyms, parks, and fitness facilities worldwide have been shut down. It has become difficult for health-conscious people to interact and exercise with their peers. Moreover, students are limited to playing online games. 
 - The physical fitness and health among the work-from-home folks during the pandemic has degraded. People have lost of the motivation to exercise in virtual mode.
@@ -146,7 +209,7 @@ This is why stage 1 keeps a generous 30: good-but-glitchy samples like T2 and T3
 
 #### Two extra details
 
-- **Mirror flip.** A side-on pose facing right has the opposite x-coordinates from the same pose facing left. The user's embedding is compared **as-is and mirrored** (`landmarks * [-1, 1, 1]`), and the closer of the two is used. Left/right body labels are *not* swapped, so "left leg forward" and "right leg forward" remain different poses.
+- **Mirror flip.** A side-on pose facing right has the opposite x-coordinates from the same pose facing left. The user's embedding is compared **as-is and mirrored** (`landmarks * [-1, 1, 1]`), and the closer of the two is used. This makes the classifier insensitive to which way the person faces, but it also means a pose and its mirror image match each other. Left-sided and right-sided variants of one pose, such as `triangle1` and `triangle2`, are therefore harder to tell apart: in the beginners data, `triangle1` samples receive about 17% of their votes from `triangle2` with the flip on, against about 5% with it off.
 - **Depth is down-weighted.** Depth (z) comes from a single camera and is the noisiest coordinate, so z differences are multiplied by 0.2.
 
 ---
@@ -223,7 +286,7 @@ The label switches after **3 consistent frames**, roughly 0.1 to 0.2 seconds. A 
 
 #### State
 
-The EMA only works if the **same filter object is reused across frames**. Each user needs their own filter, because each person has their own history.
+The EMA only works if the **same filter object is reused across frames**. Each user needs their own filter, because each person has their own history. In `pose-api` the filter is currently created inside each request, so it does not yet keep state between requests.
 
 ## Challenges we faced
 

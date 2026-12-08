@@ -1,17 +1,102 @@
-var path = require("path");
+const path = require("path");
 const express = require("express");
+const bodyParser = require("body-parser");
+const mongoose = require("mongoose");
 const passport = require("passport");
+const User = require("./models/user");
 const LocalStrategy = require("passport-local");
 const passportLocalMongoose = require("passport-local-mongoose");
+const methodOverride = require("method-override");
+const Call = require("./call");
+const leaderBoard = require("./models/leaderboard");
 const app = express();
+const cors = require("cors");
 
-app.use(express.static("public"));
+// var ExpressPeerServer = require("peer").ExpressPeerServer;
+// var options = {
+//   debug: true,
+//   allow_discovery: true,
+// };
+
+mongoose.connect(
+  process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/streak-fit",
+  { useNewUrlParser: true, useUnifiedTopology: true, useFindAndModify: false }
+);
+
+app.use(cors());
+app.use(bodyParser.urlencoded());
+app.use(bodyParser.json());
+app.use(methodOverride("_method"));
+app.use(express.static(__dirname + "/public"));
+app.set("views", path.join(__dirname, "views"));
+app.set("view engine", "ejs");
+
+// Video call connection
+const server = app.listen(process.env.PORT || 3000, () =>
+  console.log(`Server has started.`)
+);
+
+// let peerServer = ExpressPeerServer(server, options);
+// app.use("/peerjs", peerServer);
+
+var call = Call.create();
+const users = {};
+const decode_peer = {};
+
+const io = require("socket.io")(server);
+
+io.on("connection", (socket) => {
+  console.log("Socket Connected");
+  socket.on("new-user", ({ id, room, userName }) => {
+    users[socket.id] = { id, room };
+    decode_peer[id] = { userName };
+    call.addPeer(id, room);
+    var entry = new leaderBoard({
+      socketid: socket.id,
+      room,
+      name: userName,
+      exercise: "-",
+      score: "0",
+    });
+    entry.save();
+  });
+
+  socket.on("update_leaderboard", () => {
+    socket.broadcast.emit("leaderboard-updates");
+  });
+
+  socket.on("start_game", ({ games, exerciseTime, breakTime }) => {
+    socket.broadcast.emit("game_started", {
+      gamess: games,
+      exerciseTimes: exerciseTime,
+      breakTimes: breakTime,
+    });
+  });
+
+  socket.on("disconnect", () => {
+    console.log("Socket Disonnected");
+
+    if (users[socket.id] != undefined) {
+      socket.broadcast.emit("user-disconnected", users[socket.id].id);
+      call.removePeer(users[socket.id].id, users[socket.id].room);
+    }
+    leaderBoard.findOneAndRemove(
+      { socketid: socket.id },
+      function (err, details) {
+        if (err) console.log(err);
+        else {
+          socket.broadcast.emit("leaderboard-updates");
+        }
+      }
+    );
+  });
+});
 
 //------------- Initialising passport ----------------
 
 app.use(
   require("express-session")({
-    secret: "This the secret message for authentication",
+    secret: process.env.SESSION_SECRET || "dev-only-session-secret",
     resave: false,
     saveUninitialized: false,
   })
@@ -79,9 +164,16 @@ app.get("/logout", function (req, res) {
 
 // ------------------------ Authentication Ends ------------------------------
 
-// Landing page
 app.get("/", (req, res) => {
   res.render("home");
+});
+
+app.get("/yoga_gallery", (req, res) => {
+  res.render("yoga_gallery");
+});
+
+app.get("/photo_gallery", (req, res) => {
+  res.render("photo_gallery");
 });
 
 app.get("/:id/streak", isLoggedIn, (req, res) => {
@@ -98,11 +190,75 @@ app.get("/:id/streak", isLoggedIn, (req, res) => {
   });
 });
 
+app.get("/:id/friends", isLoggedIn, function (req, res) {
+  User.findById(req.params.id)
+    .populate("friends")
+    .populate("pendingRequest")
+    .exec(function (err, user_details) {
+      if (err) console.log(err);
+      else {
+        res.render("friends", { user_details: user_details });
+      }
+    });
+});
+
+app.put("/:id/friendRequest", function (req, res) {
+  User.findById(req.params.id, function (err, user1) {
+    if (err) console.log(err);
+    else {
+      User.findById(req.body.id, function (err, user2) {
+        if (err) console.log(err);
+        else {
+          user2.pendingRequest.push(user1);
+          user2.save();
+          res.redirect("/" + req.params.id + "/friends");
+        }
+      });
+    }
+  });
+});
+
+app.get("/:id1/:id2/makeFriends", function (req, res) {
+  User.findById(req.params.id1, function (err, user1) {
+    if (err) console.log(err);
+    else {
+      User.findById(req.params.id2, async function (err, user2) {
+        if (err) console.log(err);
+        else {
+          user2.friends.push(user1);
+          user2.save();
+          user1.friends.push(user2);
+          user1.save();
+          User.findByIdAndUpdate(
+            req.params.id2,
+            { $pull: { pendingRequest: req.params.id1 } },
+            { safe: true, multi: true },
+            function (err, obj) {
+              res.redirect("/" + req.params.id2 + "/friends");
+            }
+          );
+        }
+      });
+    }
+  });
+});
+
 app.get("/:id/compete", isLoggedIn, function (req, res) {
   User.findById(req.params.id, function (err, details) {
     if (err) console.log(err);
     else {
       res.render("compete", {
+        call: call,
+      });
+    }
+  });
+});
+
+app.get("/:id/exercise", isLoggedIn, function (req, res) {
+  User.findById(req.params.id, function (err, details) {
+    if (err) console.log(err);
+    else {
+      res.render("exercise", {
         call: call,
       });
     }
@@ -120,6 +276,17 @@ app.get("/:id/yoga", isLoggedIn, function (req, res) {
   });
 });
 
+app.get("/:id/yoga_compete", isLoggedIn, function (req, res) {
+  User.findById(req.params.id, function (err, details) {
+    if (err) console.log(err);
+    else {
+      res.render("yoga_compete", {
+        call: call,
+      });
+    }
+  });
+});
+
 app.get("/:id/leaderboard", function (req, res) {
   leaderBoard.find({ room: req.params.id }, function (err, details) {
     if (err) console.log(err);
@@ -129,4 +296,24 @@ app.get("/:id/leaderboard", function (req, res) {
   });
 });
 
-app.listen(process.env.PORT || 3000, () => console.log(`Server has started.`));
+app.get("/:id/updateScore/:score", function (req, res) {
+  leaderBoard.findOne({ socketid: req.params.id }, function (err, details) {
+    if (err) console.log(err);
+    else {
+      details.score = req.params.score;
+      details.save();
+      res.json("success");
+    }
+  });
+});
+
+app.get("/decodepeer/:peerid", function (req, res) {
+  const id = req.params.peerid;
+  const name = decode_peer[id];
+  res.json(name);
+});
+
+// const port = process.env.PORT || 3000;
+// app.listen(port, function () {
+//   console.log("Server Has Started!!");
+// });
